@@ -80,6 +80,17 @@
           </div>
         </el-card>
 
+        <div v-if="compared.length" class="compare-bar">
+          <strong role="status">已选 {{ compared.length }} / {{ compareLimit }} 件</strong>
+          <el-tag v-for="item in compared" :key="item.id" closable @close="toggleComparison(item)">
+            {{ item.name }}
+          </el-tag>
+          <el-button type="primary" :disabled="compared.length < 2" @click="compareOpen = true">
+            {{ compared.length < 2 ? '再选一件即可对比' : '对比商品' }}
+          </el-button>
+          <el-button text @click="clearComparison">清空</el-button>
+        </div>
+
         <!-- 加载状态 -->
         <el-skeleton v-if="loading" :rows="5" animated style="margin-top: 20px" />
 
@@ -109,6 +120,12 @@
                 <div class="sales-info">
                   <el-icon><User /></el-icon>
                   <span>已售 {{ product.sales }} 件</span>
+                  <el-button class="compare-action" size="small" plain
+                    :type="isCompared(product) ? 'primary' : 'default'"
+                    :aria-pressed="isCompared(product)"
+                    @click.stop="toggleComparison(product)">
+                    {{ isCompared(product) ? '取消对比' : '加入对比' }}
+                  </el-button>
                 </div>
               </div>
             </el-card>
@@ -138,6 +155,44 @@
         />
       </el-main>
     </div>
+    <el-dialog v-model="compareOpen" title="商品对比" width="min(920px, 94vw)">
+      <p class="compare-note">价格按商品标价对比，规格可能不同，请在详情页确认。</p>
+      <div class="compare-scroll">
+        <table class="compare-table" aria-label="已选商品对比">
+          <thead>
+            <tr>
+              <th scope="col">商品</th>
+              <th v-for="item in compared" :key="item.id" scope="col">
+                <router-link :to="'/products/' + item.id">{{ item.name }}</router-link>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">标价</th>
+              <td v-for="item in compared" :key="item.id">
+                {{ comparisonPrice(item) === null ? '暂无' : '¥' + item.price }}
+                <el-tag v-if="isLowestPrice(item)" size="small" type="success">最低标价</el-tag>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">销量</th>
+              <td v-for="item in compared" :key="item.id">{{ item.sales ?? '暂无' }}</td>
+            </tr>
+            <tr>
+              <th scope="row">介绍</th>
+              <td v-for="item in compared" :key="item.id">{{ item.description || '暂无' }}</td>
+            </tr>
+            <tr>
+              <th scope="row">操作</th>
+              <td v-for="item in compared" :key="item.id">
+                <el-button size="small" @click="toggleComparison(item)">移出对比</el-button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -172,6 +227,40 @@ const tagList = ref([])
 const products = reactive([])
 let latestRequest = 0
 
+// 当前列表页内保存已选商品，切换分页或筛选时仍可对比。
+const compareLimit = 4
+const compared = ref([])
+const compareOpen = ref(false)
+const isCompared = product => compared.value.some(item => item.id === product.id)
+
+const toggleComparison = product => {
+  if (isCompared(product)) {
+    compared.value = compared.value.filter(item => item.id !== product.id)
+    if (compared.value.length < 2) compareOpen.value = false
+    return
+  }
+  if (compared.value.length >= compareLimit) {
+    ElMessage.warning('一次最多对比 4 件商品，请先移出一件')
+    return
+  }
+  compared.value.push(product)
+}
+
+const clearComparison = () => {
+  compared.value = []
+  compareOpen.value = false
+}
+
+const comparisonPrice = item => {
+  const price = Number(item.price)
+  return String(item.price ?? '').trim() && Number.isFinite(price) && price >= 0 ? price : null
+}
+
+const isLowestPrice = item => {
+  const prices = compared.value.map(comparisonPrice).filter(price => price !== null)
+  return prices.length >= 2 && comparisonPrice(item) === Math.min(...prices)
+}
+
 // 获取商品列表
 const fetchProducts = async () => {
   // 快速切换筛选或页码时，只有最后一次请求可以更新列表和加载状态。
@@ -204,6 +293,7 @@ const fetchProducts = async () => {
     if (requestId !== latestRequest) return
     // 后端返回的是 PageResult，包含 data, total, page, size
     products.splice(0, products.length, ...res.data.data)
+    compared.value = compared.value.map(item => products.find(row => row.id === item.id) || item)
     total.value = res.data.total
   } catch (error) {
     if (requestId !== latestRequest) return
@@ -610,11 +700,49 @@ onMounted(async () => {
 
 .sales-info {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   color: #c0c4cc;
   font-size: 12px;
 }
+
+.compare-action { margin-left: auto; }
+
+.compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px 18px;
+  background: #fff;
+  border: 1px solid #d5e8ff;
+  border-radius: 12px;
+  color: #25446e;
+}
+
+.compare-bar :deep(.el-tag__content) {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compare-note { margin: 0 0 14px; color: #606266; }
+.compare-scroll { overflow-x: auto; }
+.compare-table { border-collapse: collapse; width: 100%; }
+.compare-table th, .compare-table td {
+  border: 1px solid #e4e7ed;
+  padding: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.compare-table th { background: #f5f8fc; white-space: nowrap; }
+.compare-table th[scope="col"]:not(:first-child) {
+  min-width: 140px;
+  white-space: normal;
+}
+.compare-table a { color: #245caa; }
 
 .pagination {
   margin-top: 30px;
