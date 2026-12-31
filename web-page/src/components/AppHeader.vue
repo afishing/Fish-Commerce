@@ -290,4 +290,33 @@ defineExpose({ updateUserInfo, updateCartCount })
 .user-info:hover .dropdown-icon {
   transform: rotate(180deg);
 }
+@media (max-width: 1000px) {
+  .header { padding: 0 14px; }
+  .logo, .user-area { flex-shrink: 0; }
+  .nav-menu { min-width: 0; }
+  .nav-menu :deep(.el-menu-item) { padding: 0 12px; margin: 0; }
+  .username { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 767px) {
+  .header {
+    height: auto;
+    min-height: 92px;
+    flex-wrap: wrap;
+    padding: 8px 12px 0;
+    row-gap: 6px;
+  }
+  .logo { font-size: 16px; gap: 4px; }
+  .logo-emoji { font-size: 22px; }
+  .user-area { gap: 6px; }
+  .user-area :deep(.el-button) { margin: 0; padding: 8px 10px; }
+  .nav-menu {
+    order: 3;
+    flex: 0 0 100%;
+    height: 42px;
+    justify-content: space-between;
+  }
+  .nav-menu :deep(.el-menu-item) { padding: 0 6px; font-size: 14px; }
+  .nav-menu :deep(.el-menu-item .el-icon) { display: none; }
+  .username { max-width: 72px; }
+}
 </style>
