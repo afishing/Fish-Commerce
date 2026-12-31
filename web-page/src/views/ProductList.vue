@@ -115,9 +115,13 @@
           </el-col>
         </el-row>
 
+        <el-empty v-else-if="loadFailed" description="商品加载失败，请稍后重试">
+          <el-button type="primary" @click="fetchProducts">重新加载</el-button>
+        </el-empty>
+
         <!-- 空状态 -->
         <el-empty v-else description="暂无商品">
-          <el-button type="primary" @click="handleCategoryChange(0)">查看全部商品</el-button>
+          <el-button type="primary" @click="showAllProducts">查看全部商品</el-button>
         </el-empty>
 
         <!-- 分页 -->
@@ -161,14 +165,19 @@ const currentPage = ref(1)
 const pageSize = ref(12)
 const total = ref(0)
 const loading = ref(false)
+const loadFailed = ref(false)
 const selectedTagIds = ref([])
 const tagList = ref([])
 
 const products = reactive([])
+let latestRequest = 0
 
 // 获取商品列表
 const fetchProducts = async () => {
+  // 快速切换筛选或页码时，只有最后一次请求可以更新列表和加载状态。
+  const requestId = ++latestRequest
   loading.value = true
+  loadFailed.value = false
   try {
     const params = {
       page: currentPage.value,
@@ -192,14 +201,18 @@ const fetchProducts = async () => {
     }
     
     const res = await getProductList(params)
+    if (requestId !== latestRequest) return
     // 后端返回的是 PageResult，包含 data, total, page, size
     products.splice(0, products.length, ...res.data.data)
     total.value = res.data.total
   } catch (error) {
+    if (requestId !== latestRequest) return
+    products.splice(0)
+    total.value = 0
+    loadFailed.value = true
     console.error('获取商品列表失败:', error)
-    ElMessage.error('获取商品列表失败')
   } finally {
-    loading.value = false
+    if (requestId === latestRequest) loading.value = false
   }
 }
 
@@ -237,6 +250,12 @@ const handleSearch = () => {
   selectedCategory.value = 0
   selectedTagIds.value = []
   fetchProducts()
+}
+
+// 空结果页返回完整商品列表，保留用户选择的排序和每页条数。
+const showAllProducts = () => {
+  searchKeyword.value = ''
+  handleSearch()
 }
 
 // 清空搜索
