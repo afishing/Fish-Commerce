@@ -28,7 +28,7 @@
         <!-- 工具栏 -->
         <el-card class="toolbar">
           <el-row justify="space-between" align="middle">
-            <el-col :span="12">
+            <el-col :xs="24" :sm="15">
               <el-input v-model="searchKeyword" placeholder="搜索商品名称或描述..." class="search-input" clearable @keyup.enter="handleSearch" @clear="handleClearSearch" size="large">
                 <template #prefix>
                   <el-icon><Search /></el-icon>
@@ -37,11 +37,11 @@
                   <el-button @click="handleSearch" type="primary">搜索</el-button>
                 </template>
               </el-input>
-              <el-tag v-if="searchKeyword" type="info" closable @close="handleClearSearch" style="margin-left: 8px">
+              <el-tag v-if="searchKeyword" class="query-tag" type="info" closable @close="handleClearSearch">
                 关键词: {{ searchKeyword }}
               </el-tag>
             </el-col>
-            <el-col :span="12" style="text-align: right">
+            <el-col :xs="24" :sm="9" class="sort-products">
               <el-select v-model="sortBy" placeholder="请选择" style="width: 150px" @change="fetchProducts">
                 <el-option label="默认排序" value="default" />
                 <el-option label="价格升序" value="price-asc" />
@@ -95,11 +95,11 @@
         <el-skeleton v-if="loading" :rows="5" animated style="margin-top: 20px" />
 
         <!-- 商品网格 -->
-        <el-row v-else-if="products.length > 0" :gutter="20" style="margin-top: 20px">
-          <el-col :span="6" v-for="product in products" :key="product.id">
+        <el-row v-else-if="products.length > 0" class="product-grid">
+          <el-col :xs="24" :sm="12" :md="12" :lg="8" :xl="6" v-for="product in products" :key="product.id">
             <el-card shadow="never" class="product-card" @click="$router.push(`/products/${product.id}`)">
               <div class="product-image-wrapper">
-                <img :src="getImageUrl(product.mainImage)" class="product-image" />
+                <img :src="getImageUrl(product.mainImage)" :alt="product.name" loading="lazy" class="product-image" />
                 <div class="product-badge" v-if="product.sales > 500">
                   <el-icon><Trophy /></el-icon> 热卖
                 </div>
@@ -117,6 +117,9 @@
                   </div>
                   <span class="original-price" v-if="product.originalPrice">¥{{ product.originalPrice }}</span>
                 </div>
+                <p class="product-unit" v-if="product.weight">
+                  {{ product.weight }}<template v-if="pricePerKg(product) !== null"> · 约 ¥{{ pricePerKg(product).toFixed(2) }}/kg</template>
+                </p>
                 <div class="sales-info">
                   <el-icon><User /></el-icon>
                   <span>已售 {{ product.sales }} 件</span>
@@ -148,6 +151,7 @@
           :total="total"
           :page-sizes="[8, 12, 16, 24]"
           layout="total, sizes, prev, pager, next, jumper"
+          :pager-count="5"
           background
           class="pagination"
           @size-change="fetchProducts"
@@ -155,9 +159,16 @@
         />
       </el-main>
     </div>
-    <el-dialog v-model="compareOpen" title="商品对比" width="min(920px, 94vw)">
-      <p class="compare-note">价格按商品标价对比，规格可能不同，请在详情页确认。</p>
-      <div class="compare-scroll">
+    <el-dialog v-model="compareOpen" title="商品对比" width="min(920px, 94vw)" :z-index="10010" append-to-body>
+      <p class="compare-note">每公斤参考价按标价和标注的单份净重折算。范围、多件装或单位不明确时不折算。具体规格和价格以详情页为准。</p>
+      <div class="compare-links">
+        <el-button @click="copyComparison" size="small">复制对比链接</el-button>
+        <span>仅含商品编号，打开时重新获取商品信息</span>
+      </div>
+      <el-input v-if="manualLink" :model-value="manualLink" aria-label="对比链接"
+                readonly @focus="$event.target.select()" />
+      <div v-if="manualLink" role="status" class="compare-links">请选中上方链接手动复制</div>
+      <div class="compare-scroll" tabindex="0" role="region" aria-label="左右滚动查看全部商品">
         <table class="compare-table" aria-label="已选商品对比">
           <thead>
             <tr>
@@ -174,6 +185,31 @@
                 {{ comparisonPrice(item) === null ? '暂无' : '¥' + item.price }}
                 <el-tag v-if="isLowestPrice(item)" size="small" type="success">最低标价</el-tag>
               </td>
+            </tr>
+            <tr>
+              <th scope="row">净重</th>
+              <td v-for="item in compared" :key="item.id">{{ item.weight || '暂无' }}</td>
+            </tr>
+            <tr>
+              <th scope="row">每公斤</th>
+              <td v-for="item in compared" :key="item.id">
+                {{ pricePerKg(item) === null ? '不折算' : '约 ¥' + pricePerKg(item).toFixed(2) }}
+                <el-tag v-if="isLowestPerKg(item)" size="small" type="success">最低单价</el-tag>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">库存</th>
+              <td v-for="item in compared" :key="item.id">
+                {{ item.stock == null ? '暂无' : Number(item.stock) > 0 ? item.stock + ' 件' : '暂时无货' }}
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">产地</th>
+              <td v-for="item in compared" :key="item.id">{{ item.origin || '暂无' }}</td>
+            </tr>
+            <tr>
+              <th scope="row">保存条件</th>
+              <td v-for="item in compared" :key="item.id">{{ item.storage || '暂无' }}</td>
             </tr>
             <tr>
               <th scope="row">销量</th>
@@ -197,12 +233,12 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Search, Grid, Sort, List, Top, Bottom, TrendCharts, Trophy, User, ShoppingCart, PriceTag, Close, Check } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import AppHeader from '@/components/AppHeader.vue'
-import { getProductList } from '@/api/product'
+import { getProductList, getProductDetail } from '@/api/product'
 import { addToCart as addToCartApi } from '@/api/cart'
 import { getImageUrl } from '@/utils/image'
 import { getAllTags } from '@/api/tag'
@@ -231,11 +267,25 @@ let latestRequest = 0
 const compareLimit = 4
 const compared = ref([])
 const compareOpen = ref(false)
-const isCompared = product => compared.value.some(item => item.id === product.id)
+const manualLink = ref('')
+let comparisonRevision = 0
+
+const isCompared = product => compared.value.some(item => String(item.id) === String(product.id))
+
+const resetSharedLink = () => {
+  comparisonRevision++
+  manualLink.value = ''
+  if (route.query.compare !== undefined) {
+    const query = { ...route.query }
+    delete query.compare
+    router.replace({ query })
+  }
+}
 
 const toggleComparison = product => {
   if (isCompared(product)) {
-    compared.value = compared.value.filter(item => item.id !== product.id)
+    resetSharedLink()
+    compared.value = compared.value.filter(item => String(item.id) !== String(product.id))
     if (compared.value.length < 2) compareOpen.value = false
     return
   }
@@ -243,23 +293,96 @@ const toggleComparison = product => {
     ElMessage.warning('一次最多对比 4 件商品，请先移出一件')
     return
   }
+  resetSharedLink()
   compared.value.push(product)
 }
 
 const clearComparison = () => {
+  resetSharedLink()
   compared.value = []
   compareOpen.value = false
 }
 
 const comparisonPrice = item => {
-  const price = Number(item.price)
-  return String(item.price ?? '').trim() && Number.isFinite(price) && price >= 0 ? price : null
+  if (!['string', 'number'].includes(typeof item.price)) return null
+  const raw = String(item.price).trim()
+  const price = Number(raw)
+  return /^\d+(?:\.\d+)?$/.test(raw) && Number.isFinite(price) ? price : null
 }
 
-const isLowestPrice = item => {
-  const prices = compared.value.map(comparisonPrice).filter(price => price !== null)
-  return prices.length >= 2 && comparisonPrice(item) === Math.min(...prices)
+// 只解析商品明确标注的单份净重，不能从名称、可选规格或范围猜测。
+const pricePerKg = item => {
+  const match = /^(\d+(?:\.\d+)?)\s*(kg|千克|公斤|g|克)(?:\s*[/／]\s*[份盒袋箱条包瓶罐件只桶])?$/i
+    .exec(String(item.weight ?? '').trim())
+  const price = comparisonPrice(item)
+  if (!match || price === null) return null
+  const kg = Number(match[1]) / (/^(g|克)$/i.test(match[2]) ? 1000 : 1)
+  if (!Number.isFinite(kg) || kg <= 0) return null
+  const cents = Math.round(price / kg * 100)
+  return Number.isSafeInteger(cents) ? cents / 100 : null
 }
+
+const isMinimum = (item, measure) => {
+  const values = compared.value.map(measure).filter(value => value !== null)
+  return values.length >= 2 && measure(item) === Math.min(...values)
+}
+const isLowestPrice = item => isMinimum(item, comparisonPrice)
+const isLowestPerKg = item => isMinimum(item, pricePerKg)
+
+const comparisonIds = raw => {
+  if (typeof raw !== 'string' || raw.length > 80) return []
+  const parts = raw.split(',')
+  if (parts.length > compareLimit ||
+      parts.some(id => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) return []
+  const ids = [...new Set(parts)]
+  return ids.length >= 2 ? ids : []
+}
+
+const comparisonLink = () => {
+  const ids = comparisonIds(compared.value.map(item => item.id).join(','))
+  if (ids.length !== compared.value.length || ids.length < 2) return ''
+  const target = router.resolve({ path: '/products', query: { compare: ids.join(',') } })
+  return new URL(target.href, window.location.origin).href
+}
+
+const copyComparison = async () => {
+  const link = comparisonLink()
+  if (!link) return ElMessage.warning('商品编号不完整，无法生成对比链接')
+  const revision = comparisonRevision
+  try {
+    await navigator.clipboard.writeText(link)
+    if (revision !== comparisonRevision) return
+    manualLink.value = ''
+    ElMessage.success('对比链接已复制')
+  } catch {
+    if (revision === comparisonRevision) manualLink.value = link
+  }
+}
+
+const restoreComparison = async raw => {
+  const ids = comparisonIds(raw)
+  if (!ids.length) return
+  const revision = ++comparisonRevision
+  const results = await Promise.allSettled(ids.map(id => getProductDetail(id)))
+  if (revision !== comparisonRevision) return
+  const available = []
+  results.forEach((result, index) => {
+    const product = result.status === 'fulfilled' && result.value?.data
+    if (product && String(product.id) === ids[index] && (product.status == null || Number(product.status) === 1)) {
+      available.push(product)
+    }
+  })
+  compared.value = available
+  compareOpen.value = available.length >= 2
+  if (available.length < ids.length) {
+    ElMessage.warning('部分商品已下架或无法加载，仅保留可查看的商品')
+  }
+}
+
+onUnmounted(() => {
+  comparisonRevision++
+  latestRequest++
+})
 
 // 获取商品列表
 const fetchProducts = async () => {
@@ -293,7 +416,7 @@ const fetchProducts = async () => {
     if (requestId !== latestRequest) return
     // 后端返回的是 PageResult，包含 data, total, page, size
     products.splice(0, products.length, ...res.data.data)
-    compared.value = compared.value.map(item => products.find(row => row.id === item.id) || item)
+    compared.value = compared.value.map(item => products.find(row => String(row.id) === String(item.id)) || item)
     total.value = res.data.total
   } catch (error) {
     if (requestId !== latestRequest) return
@@ -403,6 +526,7 @@ const loadCategories = async () => {
 
 // 初始化
 onMounted(async () => {
+  restoreComparison(route.query.compare)
   // 加载分类
   await loadCategories()
   
@@ -512,6 +636,7 @@ onMounted(async () => {
 }
 
 .product-main {
+  min-width: 0;
   padding: 0;
   background: transparent;
 }
@@ -522,9 +647,14 @@ onMounted(async () => {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
 }
 
-.search-input {
-  width: 360px;
-}
+.search-input { width: 100%; }
+.sort-products { text-align: right; }
+.query-tag { margin-top: 8px; max-width: 100%; }
+.query-tag :deep(.el-tag__content) { overflow: hidden; text-overflow: ellipsis; }
+.product-grid { margin-top: 20px; }
+.product-grid > .el-col { padding: 0 7px; min-width: 0; }
+.product-card :deep(.el-card__body) { padding: 0; }
+.product-unit { color: #475569; font-size: 13px; margin-bottom: 10px; overflow-wrap: anywhere; }
 
 .tag-filter-bar {
   display: flex;
@@ -703,7 +833,7 @@ onMounted(async () => {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  color: #c0c4cc;
+  color: #606b79;
   font-size: 12px;
 }
 
@@ -729,7 +859,19 @@ onMounted(async () => {
 }
 
 .compare-note { margin: 0 0 14px; color: #606266; }
-.compare-scroll { overflow-x: auto; }
+.compare-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: #526179;
+  margin: 10px 0;
+}
+.compare-scroll { overflow-x: auto; max-height: 60vh; }
+.compare-table th[scope="row"] { position: sticky; left: 0; z-index: 1; }
+.compare-table thead th { position: sticky; top: 0; z-index: 2; }
+.compare-table thead th:first-child { left: 0; z-index: 3; }
 .compare-table { border-collapse: collapse; width: 100%; }
 .compare-table th, .compare-table td {
   border: 1px solid #e4e7ed;
@@ -743,9 +885,44 @@ onMounted(async () => {
   white-space: normal;
 }
 .compare-table a { color: #245caa; }
+.compare-table :deep(.el-tag) { margin-top: 4px; display: flex; width: fit-content; }
 
 .pagination {
-  margin-top: 30px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+  row-gap: 12px;
   justify-content: center;
+}
+
+@media (max-width: 1000px) {
+  .main-content { flex-direction: column; padding: 16px; }
+  .sidebar { width: 100%; margin: 0 0 12px; }
+  .category-card :deep(.el-card__header) { display: none; }
+  .category-card :deep(.el-card__body) { padding: 8px; }
+  .category-menu { display: flex; overflow-x: auto; border: 0; }
+  .category-menu :deep(.el-menu-item) {
+    flex: none;
+    width: auto;
+    margin: 0 4px;
+    height: 40px;
+    line-height: 40px;
+    padding: 0 12px;
+  }
+}
+@media (max-width: 767px) {
+  .main-content { padding: 12px; }
+  .product-grid > .el-col { padding: 0; }
+  .sort-products { text-align: left; margin-top: 12px; }
+  .toolbar :deep(.el-card__body) { padding: 14px; }
+  .tag-filter-bar { align-items: flex-start; flex-direction: column; }
+  .compare-bar { gap: 8px; padding: 12px; }
+  .compare-table th, .compare-table td { padding: 10px 8px; }
+  .compare-table th[scope="col"]:not(:first-child) { min-width: 128px; }
+  .pagination :deep(.el-pagination__jump) { margin-left: 0; }
+  .pagination :deep(.el-pager li) { min-width: 26px; margin: 0 2px; }
+  .product-info h3 { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (min-width: 560px) and (max-width: 767px) {
+  .product-grid > .el-col { flex-basis: 50%; max-width: 50%; padding: 0 6px; }
 }
 </style>
